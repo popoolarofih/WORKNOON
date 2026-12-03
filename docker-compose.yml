@@ -1,0 +1,32 @@
+services:
+  backend:
+    build: ./backend
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-opus-5-5}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-admin-demo-token}
+      DATABASE_URL: sqlite:////var/lib/refunds/refunds.db
+      CORS_ORIGINS: http://localhost:3000,http://localhost:5173
+    volumes:
+      # Mock CRM / order database (SQLite). Seeded from backend/data/seed.json on first start.
+      - refund-data:/var/lib/refunds
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  refund-data:

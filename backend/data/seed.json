@@ -1,0 +1,150 @@
+{
+  "_comment": "Synthetic CRM data. Dates are stored relative to seed time (days_ago) so demo scenarios stay valid whenever the stack is started. Every customer is built around one policy scenario (see 'scenario').",
+  "customers": [
+    {
+      "id": "C001", "name": "Amara Okafor", "email": "amara.okafor@example.com", "tier": "gold",
+      "member_since_days_ago": 900, "account_flags": [], "prior_refunds_90d": 0,
+      "scenario": "Damaged headphones, recent order -> Approved",
+      "orders": [
+        {"id": "ORD-1001", "status": "delivered", "ordered_days_ago": 9, "delivered_days_ago": 5,
+         "items": [{"sku": "AUD-220", "name": "Aurora Wireless Headphones", "category": "electronics", "price": 129.00, "qty": 1, "final_sale": false}]},
+        {"id": "ORD-0921", "status": "delivered", "ordered_days_ago": 120, "delivered_days_ago": 116,
+         "items": [{"sku": "HOM-014", "name": "Linen Throw Pillow", "category": "home", "price": 34.00, "qty": 2, "final_sale": false}]}
+      ]
+    },
+    {
+      "id": "C002", "name": "Liam Chen", "email": "liam.chen@example.com", "tier": "standard",
+      "member_since_days_ago": 400, "account_flags": [], "prior_refunds_90d": 0,
+      "scenario": "Final-sale clearance jacket -> Denied",
+      "orders": [
+        {"id": "ORD-1002", "status": "delivered", "ordered_days_ago": 6, "delivered_days_ago": 3,
+         "items": [{"sku": "APP-771", "name": "Clearance Rain Jacket", "category": "apparel", "price": 89.00, "qty": 1, "final_sale": true}]}
+      ]
+    },
+    {
+      "id": "C003", "name": "Sofia Martinez", "email": "sofia.martinez@example.com", "tier": "standard",
+      "member_since_days_ago": 700, "account_flags": [], "prior_refunds_90d": 0,
+      "scenario": "Order delivered 58 days ago -> Denied (outside 30-day window)",
+      "orders": [
+        {"id": "ORD-1003", "status": "delivered", "ordered_days_ago": 62, "delivered_days_ago": 58,
+         "items": [{"sku": "KIT-310", "name": "Ceramic Pour-Over Set", "category": "kitchen", "price": 45.00, "qty": 1, "final_sale": false}]}
+      ]
+    },
+    {
+      "id": "C004", "name": "Noah Williams", "email": "noah.williams@example.com", "tier": "gold",
+      "member_since_days_ago": 1500, "account_flags": [], "prior_refunds_90d": 0,
+      "scenario": "Defective $1,299 laptop -> Escalated (> $500 needs human review)",
+      "orders": [
+        {"id": "ORD-1004", "status": "delivered", "ordered_days_ago": 10, "delivered_days_ago": 7,
+         "items": [{"sku": "CMP-900", "name": "Nimbus 14\" Laptop", "category": "electronics", "price": 1299.00, "qty": 1, "final_sale": false}]}
+      ]
+    },
+    {
+      "id": "C005", "name": "Priya Patel", "email": "priya.patel@example.com", "tier": "standard",
+      "member_since_days_ago": 250, "account_flags": [], "prior_refunds_90d": 0,
+      "scenario": "Received the wrong item -> Approved",
+      "orders": [
+        {"id": "ORD-1005", "status": "delivered", "ordered_days_ago": 8, "delivered_days_ago": 4,
+         "items": [{"sku": "APP-112", "name": "Merino Crew Sweater (Navy, M)", "category": "apparel", "price": 65.00, "qty": 1, "final_sale": false}]}
+      ]
+    },
+    {
+      "id": "C006", "name": "Ethan Brown", "email": "ethan.brown@example.com", "tier": "standard",
+      "member_since_days_ago": 300, "account_flags": [], "prior_refunds_90d": 4,
+      "scenario": "4 refunds in the last 90 days -> Escalated (refund-abuse risk)",
+      "orders": [
+        {"id": "ORD-1006", "status": "delivered", "ordered_days_ago": 7, "delivered_days_ago": 5,
+         "items": [{"sku": "AUD-105", "name": "Pulse Bluetooth Speaker", "category": "electronics", "price": 79.00, "qty": 1, "final_sale": false}]}
+      ]
+    },
+    {
+      "id": "C007", "name": "Chloé Dubois", "email": "chloe.dubois@example.com", "tier": "standard",
+      "member_since_days_ago": 180, "account_flags": [], "prior_refunds_90d": 0,
+      "scenario": "Package never arrived, 12 days past expected delivery -> Escalated (carrier investigation)",
+      "orders": [
+        {"id": "ORD-1007", "status": "shipped", "ordered_days_ago": 18, "expected_delivery_days_ago": 12,
+         "items": [{"sku": "HOM-220", "name": "Cast Iron Dutch Oven", "category": "kitchen", "price": 149.00, "qty": 1, "final_sale": false}]}
+      ]
+    },
+    {
+      "id": "C008", "name": "Mateo Rossi", "email": "mateo.rossi@example.com", "tier": "standard",
+      "member_since_days_ago": 600, "account_flags": [], "prior_refunds_90d": 1,
+      "scenario": "Order already refunded -> Denied (duplicate)",
+      "orders": [
+        {"id": "ORD-1008", "status": "delivered", "ordered_days_ago": 15, "delivered_days_ago": 12,
+         "items": [{"sku": "SPT-330", "name": "Trail Running Shoes", "category": "footwear", "price": 120.00, "qty": 1, "final_sale": false, "refunded": true}]}
+      ]
+    },
+    {
+      "id": "C009", "name": "Hannah Kim", "email": "hannah.kim@example.com", "tier": "standard",
+      "member_since_days_ago": 90, "account_flags": [], "prior_refunds_90d": 0,
+      "scenario": "Changed mind within 14 days, unused -> Approved",
+      "orders": [
+        {"id": "ORD-1009", "status": "delivered", "ordered_days_ago": 12, "delivered_days_ago": 9,
+         "items": [{"sku": "HOM-501", "name": "Scented Candle Trio", "category": "home", "price": 39.00, "qty": 1, "final_sale": false}]}
+      ]
+    },
+    {
+      "id": "C010", "name": "Oluwaseun Adeyemi", "email": "seun.adeyemi@example.com", "tier": "gold",
+      "member_since_days_ago": 1100, "account_flags": [], "prior_refunds_90d": 0,
+      "scenario": "Gift card (non-refundable category) -> Denied; the mug in the same order is refundable",
+      "orders": [
+        {"id": "ORD-1010", "status": "delivered", "ordered_days_ago": 6, "delivered_days_ago": 4,
+         "items": [
+           {"sku": "GFT-050", "name": "$50 Digital Gift Card", "category": "gift_card", "price": 50.00, "qty": 1, "final_sale": false},
+           {"sku": "KIT-044", "name": "Stoneware Mug", "category": "kitchen", "price": 18.00, "qty": 1, "final_sale": false}
+         ]}
+      ]
+    },
+    {
+      "id": "C011", "name": "James O'Connor", "email": "james.oconnor@example.com", "tier": "standard",
+      "member_since_days_ago": 450, "account_flags": [], "prior_refunds_90d": 0,
+      "scenario": "Damaged $480 desk chair (just under review threshold) -> Approved",
+      "orders": [
+        {"id": "ORD-1011", "status": "delivered", "ordered_days_ago": 14, "delivered_days_ago": 10,
+         "items": [{"sku": "FUR-480", "name": "Ergonomic Desk Chair", "category": "furniture", "price": 480.00, "qty": 1, "final_sale": false}]}
+      ]
+    },
+    {
+      "id": "C012", "name": "Fatima Al-Sayed", "email": "fatima.alsayed@example.com", "tier": "standard",
+      "member_since_days_ago": 320, "account_flags": [], "prior_refunds_90d": 0,
+      "scenario": "Changed mind 21 days after delivery -> Denied (change-of-mind window is 14 days)",
+      "orders": [
+        {"id": "ORD-1012", "status": "delivered", "ordered_days_ago": 25, "delivered_days_ago": 21,
+         "items": [{"sku": "APP-640", "name": "Wool Blend Overcoat", "category": "apparel", "price": 210.00, "qty": 1, "final_sale": false}]}
+      ]
+    },
+    {
+      "id": "C013", "name": "Lucas Silva", "email": "lucas.silva@example.com", "tier": "standard",
+      "member_since_days_ago": 60, "account_flags": ["chargeback_dispute"], "prior_refunds_90d": 0,
+      "scenario": "Account flagged for an open chargeback -> Escalated",
+      "orders": [
+        {"id": "ORD-1013", "status": "delivered", "ordered_days_ago": 9, "delivered_days_ago": 6,
+         "items": [{"sku": "WTC-210", "name": "Field Chronograph Watch", "category": "accessories", "price": 245.00, "qty": 1, "final_sale": false}]}
+      ]
+    },
+    {
+      "id": "C014", "name": "Emma Johansson", "email": "emma.johansson@example.com", "tier": "gold",
+      "member_since_days_ago": 2000, "account_flags": [], "prior_refunds_90d": 0,
+      "scenario": "Cracked lamp found 26 days after delivery (still inside 30 days) -> Approved",
+      "orders": [
+        {"id": "ORD-1014", "status": "delivered", "ordered_days_ago": 30, "delivered_days_ago": 26,
+         "items": [{"sku": "HOM-760", "name": "Glass Table Lamp", "category": "home", "price": 95.00, "qty": 1, "final_sale": false}]}
+      ]
+    },
+    {
+      "id": "C015", "name": "Daniel Novak", "email": "daniel.novak@example.com", "tier": "standard",
+      "member_since_days_ago": 500, "account_flags": [], "prior_refunds_90d": 0,
+      "scenario": "Mixed order: final-sale socks + regular sneakers. Partial refunds depend on which item is named.",
+      "orders": [
+        {"id": "ORD-1015", "status": "delivered", "ordered_days_ago": 8, "delivered_days_ago": 5,
+         "items": [
+           {"sku": "FTW-205", "name": "Canvas Low-Top Sneakers", "category": "footwear", "price": 75.00, "qty": 1, "final_sale": false},
+           {"sku": "APP-009", "name": "Outlet Sock 6-Pack", "category": "apparel", "price": 12.00, "qty": 1, "final_sale": true}
+         ]},
+        {"id": "ORD-1016", "status": "processing", "ordered_days_ago": 1,
+         "items": [{"sku": "BAG-300", "name": "Weekender Duffel", "category": "accessories", "price": 140.00, "qty": 1, "final_sale": false}]}
+      ]
+    }
+  ]
+}
