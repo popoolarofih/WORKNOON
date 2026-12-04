@@ -65,6 +65,8 @@ export const api = {
   policy: () => request<{ markdown: string }>("/api/policy"),
   customers: () => request<Customer[]>("/api/customers"),
   orders: (customerId: string) => request<Order[]>(`/api/customers/${encodeURIComponent(customerId)}/orders`),
+  customerRequests: (customerId: string) =>
+    request<PublicRequest[]>(`/api/customers/${encodeURIComponent(customerId)}/refund-requests`),
   submit: (customer_id: string, message: string, order_id: string | null) =>
     request<SubmitResult>("/api/refund-requests", { method: "POST", body: JSON.stringify({ customer_id, message, order_id }) }),
   adminList: (token: string, decision?: string) =>
@@ -78,3 +80,11 @@ export const api = {
 
 export const money = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
 export const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+export const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? "")
+    .join("");
+export const humanize = (s: string) => s.replace(/_/g, " ");
