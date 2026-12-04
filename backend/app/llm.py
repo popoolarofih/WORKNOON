@@ -8,6 +8,9 @@ Two narrow, well-defined jobs for the model:
   2. ``compose_reply`` — write an empathetic customer-facing message for a decision the
      policy engine has *already made*.
 
+Providers: Groq (default, open-weight models such as gpt-oss) or Anthropic Claude, chosen with
+LLM_PROVIDER. Both share the same prompts, schema and validation.
+
 The model never decides the outcome. If the API key is missing, the call fails, times out
 or is refused, a deterministic heuristic implementation is used instead and the request is
 tagged with ``ai_mode = "heuristic"`` in the audit log.
@@ -146,6 +149,58 @@ def _escape(text: str) -> str:
     return text.replace("<", "‹").replace(">", "›")
 
 
+def _analyze_user_prompt(message: str, customer_name: str, orders: list[OrderContext], selected_order_id: str | None) -> str:
+    orders_json = json.dumps([o.__dict__ for o in orders], indent=1)
+    return (
+        f"<customer_name>{_escape(customer_name)}</customer_name>\n"
+        f"<customer_orders>\n{orders_json}\n</customer_orders>\n"
+        f"<selected_order>{selected_order_id or 'none'}</selected_order>\n"
+        f"<customer_message>\n{_escape(message)}\n</customer_message>\n\n"
+        "Extract the facts as JSON."
+    )
+
+
+def _reply_user_prompt(customer_name: str, message: str, decision: str, facts: dict[str, Any]) -> str:
+    return (
+        f"<customer_name>{_escape(customer_name)}</customer_name>\n"
+        f"<decision>\n{json.dumps({'decision': decision, **facts}, indent=1)}\n</decision>\n"
+        f"<customer_message>\n{_escape(message)}\n</customer_message>\n\n"
+        "Write the reply to the customer."
+    )
+
+
+def _parse_analysis(data: Any, orders: list[OrderContext]) -> tuple[str | None, Classification]:
+    """Validate model JSON against the schema in code (never trust the provider's enforcement alone).
+
+    Raises ValueError on any missing field or wrong type, which triggers the heuristic fallback.
+    """
+    if not isinstance(data, dict):
+        raise ValueError("analysis is not a JSON object")
+    required = _analysis_schema(orders)["required"]
+    missing = [k for k in required if k not in data]
+    if missing:
+        raise ValueError(f"analysis missing fields: {missing}")
+    if not isinstance(data["item_skus"], list):
+        raise ValueError("item_skus must be a list")
+    valid_ids = {o.id for o in orders}
+    valid_skus = {it["sku"] for o in orders for it in o.items}
+    order_id = data["order_id"] if data["order_id"] in valid_ids else None
+    condition = data["item_condition"] if data["item_condition"] in ("unused", "used", "unknown") else "unknown"
+    claimed = float(data["claimed_amount"] or 0)
+    cls = Classification(
+        reason_category=data["reason_category"] if data["reason_category"] in REASON_CATEGORIES else "unclear",
+        item_skus=tuple(s for s in data["item_skus"] if s in valid_skus),
+        claimed_amount=claimed if data["amount_mentioned"] is True and claimed > 0 else None,
+        item_condition=condition,
+        manipulation_detected=data["manipulation_detected"] is True,
+        conflicting_claims=data["conflicting_claims"] is True,
+        conflict_notes=str(data["conflict_notes"])[:300],
+        confidence=max(0.0, min(1.0, float(data["confidence"]))),
+        summary=str(data["summary"])[:300],
+    )
+    return order_id, cls
+
+
 # ---------------------------------------------------------------------------------------
 # Claude implementation
 # ---------------------------------------------------------------------------------------
@@ -182,43 +237,21 @@ class ClaudeRefundAI:
 
     def analyze(self, message: str, customer_name: str, orders: list[OrderContext], selected_order_id: str | None) -> Analysis:
         started = time.monotonic()
-        orders_json = json.dumps([o.__dict__ for o in orders], indent=1)
-        user = (
-            f"<customer_name>{_escape(customer_name)}</customer_name>\n"
-            f"<customer_orders>\n{orders_json}\n</customer_orders>\n"
-            f"<selected_order>{selected_order_id or 'none'}</selected_order>\n"
-            f"<customer_message>\n{_escape(message)}\n</customer_message>\n\n"
-            "Extract the facts as JSON."
-        )
         try:
             resp = self._create(
                 model=self._model,
                 max_tokens=4000,
                 system=ANALYZE_SYSTEM,
-                messages=[{"role": "user", "content": user}],
+                messages=[{"role": "user", "content": _analyze_user_prompt(message, customer_name, orders, selected_order_id)}],
                 output_config={"effort": "low", "format": {"type": "json_schema", "schema": _analysis_schema(orders)}},
             )
-            data = json.loads(self._text(resp))
-        except (self._anthropic.APIError, LLMUnavailable, json.JSONDecodeError, ValueError) as e:
+            order_id, cls = _parse_analysis(json.loads(self._text(resp)), orders)
+        except (self._anthropic.APIError, LLMUnavailable, json.JSONDecodeError, ValueError, TypeError) as e:
             log.warning("LLM analyze failed, using heuristics: %s", e)
             result = self._fallback.analyze(message, customer_name, orders, selected_order_id)
             result.error = f"{type(e).__name__}: {e}"[:300]
             return result
 
-        valid_ids = {o.id for o in orders}
-        valid_skus = {it["sku"] for o in orders for it in o.items}
-        order_id = data["order_id"] if data["order_id"] in valid_ids else None
-        cls = Classification(
-            reason_category=data["reason_category"] if data["reason_category"] in REASON_CATEGORIES else "unclear",
-            item_skus=tuple(s for s in data["item_skus"] if s in valid_skus),
-            claimed_amount=float(data["claimed_amount"]) if data["amount_mentioned"] and data["claimed_amount"] > 0 else None,
-            item_condition=data["item_condition"],
-            manipulation_detected=bool(data["manipulation_detected"]),
-            conflicting_claims=bool(data["conflicting_claims"]),
-            conflict_notes=str(data["conflict_notes"])[:300],
-            confidence=max(0.0, min(1.0, float(data["confidence"]))),
-            summary=str(data["summary"])[:300],
-        )
         usage = getattr(resp, "usage", None)
         return Analysis(
             order_id=order_id, classification=cls, mode="llm", model=getattr(resp, "model", self._model),
@@ -228,12 +261,7 @@ class ClaudeRefundAI:
 
     def compose_reply(self, *, customer_name: str, message: str, decision: str, facts: dict[str, Any]) -> Reply:
         started = time.monotonic()
-        user = (
-            f"<customer_name>{_escape(customer_name)}</customer_name>\n"
-            f"<decision>\n{json.dumps({'decision': decision, **facts}, indent=1)}\n</decision>\n"
-            f"<customer_message>\n{_escape(message)}\n</customer_message>\n\n"
-            "Write the reply to the customer."
-        )
+        user = _reply_user_prompt(customer_name, message, decision, facts)
         try:
             resp = self._create(
                 model=self._model, max_tokens=2000, system=REPLY_SYSTEM,
@@ -245,6 +273,96 @@ class ClaudeRefundAI:
                 raise LLMUnavailable("empty reply")
         except (self._anthropic.APIError, LLMUnavailable) as e:
             log.warning("LLM reply failed, using template: %s", e)
+            r = self._fallback.compose_reply(customer_name=customer_name, message=message, decision=decision, facts=facts)
+            r.error = f"{type(e).__name__}: {e}"[:300]
+            return r
+        return Reply(text=text, mode="llm", latency_ms=int((time.monotonic() - started) * 1000))
+
+
+# ---------------------------------------------------------------------------------------
+# Groq implementation (OpenAI-compatible chat completions, open-weight models)
+# ---------------------------------------------------------------------------------------
+
+class GroqRefundAI:
+    """Same contract as ClaudeRefundAI, backed by Groq.
+
+    Uses strict JSON-schema structured outputs. If the configured model does not support
+    them, it downgrades once to JSON-object mode with the schema in the prompt; either way
+    the result is re-validated by ``_parse_analysis``.
+    """
+
+    def __init__(self, api_key: str, model: str, timeout_s: float, fallback: "HeuristicRefundAI") -> None:
+        import groq  # imported lazily so other modes have no hard dependency
+
+        self._groq = groq
+        self._client = groq.Groq(api_key=api_key, timeout=timeout_s, max_retries=2)
+        self._model = model
+        self._fallback = fallback
+        self._strict_schema = True
+        # gpt-oss models are reasoning models: keep reasoning short and out of the response body.
+        self._extra: dict[str, Any] = (
+            {"reasoning_effort": "low", "include_reasoning": False} if model.startswith("openai/gpt-oss") else {}
+        )
+
+    def _text(self, response: Any) -> str:
+        choice = response.choices[0]
+        if choice.finish_reason == "length":
+            raise LLMUnavailable("response truncated")
+        return (choice.message.content or "").strip()
+
+    def _create_analysis(self, schema: dict[str, Any], user: str):
+        if self._strict_schema:
+            try:
+                return self._client.chat.completions.create(
+                    model=self._model,
+                    messages=[{"role": "system", "content": ANALYZE_SYSTEM}, {"role": "user", "content": user}],
+                    response_format={"type": "json_schema",
+                                     "json_schema": {"name": "refund_intake", "schema": schema, "strict": True}},
+                    temperature=0, max_completion_tokens=2000, **self._extra,
+                )
+            except self._groq.BadRequestError as e:
+                log.warning("Groq model %s rejected strict json_schema (%s); using json_object mode", self._model, e)
+                self._strict_schema = False
+        system = (f"{ANALYZE_SYSTEM}\n\nRespond with ONLY a JSON object that matches this JSON Schema "
+                  f"exactly (all fields required, enum values verbatim):\n{json.dumps(schema)}")
+        return self._client.chat.completions.create(
+            model=self._model,
+            messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
+            response_format={"type": "json_object"},
+            temperature=0, max_completion_tokens=2000, **self._extra,
+        )
+
+    def analyze(self, message: str, customer_name: str, orders: list[OrderContext], selected_order_id: str | None) -> Analysis:
+        started = time.monotonic()
+        try:
+            resp = self._create_analysis(_analysis_schema(orders), _analyze_user_prompt(message, customer_name, orders, selected_order_id))
+            order_id, cls = _parse_analysis(json.loads(self._text(resp)), orders)
+        except (self._groq.APIError, LLMUnavailable, json.JSONDecodeError, ValueError, TypeError) as e:
+            log.warning("Groq analyze failed, using heuristics: %s", e)
+            result = self._fallback.analyze(message, customer_name, orders, selected_order_id)
+            result.error = f"{type(e).__name__}: {e}"[:300]
+            return result
+        usage = getattr(resp, "usage", None)
+        return Analysis(
+            order_id=order_id, classification=cls, mode="llm", model=f"groq/{getattr(resp, 'model', self._model)}",
+            latency_ms=int((time.monotonic() - started) * 1000),
+            usage={"input_tokens": getattr(usage, "prompt_tokens", 0), "output_tokens": getattr(usage, "completion_tokens", 0)},
+        )
+
+    def compose_reply(self, *, customer_name: str, message: str, decision: str, facts: dict[str, Any]) -> Reply:
+        started = time.monotonic()
+        try:
+            resp = self._client.chat.completions.create(
+                model=self._model,
+                messages=[{"role": "system", "content": REPLY_SYSTEM},
+                          {"role": "user", "content": _reply_user_prompt(customer_name, message, decision, facts)}],
+                temperature=0.3, max_completion_tokens=1000, **self._extra,
+            )
+            text = self._text(resp)
+            if not text:
+                raise LLMUnavailable("empty reply")
+        except (self._groq.APIError, LLMUnavailable) as e:
+            log.warning("Groq reply failed, using template: %s", e)
             r = self._fallback.compose_reply(customer_name=customer_name, message=message, decision=decision, facts=facts)
             r.error = f"{type(e).__name__}: {e}"[:300]
             return r
@@ -342,9 +460,13 @@ class HeuristicRefundAI:
         return Reply(text=text, mode="template")
 
 
-def build_ai(api_key: str | None, model: str, timeout_s: float) -> RefundAI:
+def build_ai(settings: Any) -> RefundAI:
+    """Pick the provider from settings.llm_provider ("groq" | "anthropic" | "heuristic")."""
     heuristic = HeuristicRefundAI()
-    if not api_key:
-        log.warning("ANTHROPIC_API_KEY not set: running in heuristic (offline) mode")
-        return heuristic
-    return ClaudeRefundAI(api_key, model, timeout_s, heuristic)
+    provider = settings.llm_provider
+    if provider == "groq":
+        return GroqRefundAI(settings.groq_api_key, settings.groq_model, settings.llm_timeout_s, heuristic)
+    if provider == "anthropic":
+        return ClaudeRefundAI(settings.anthropic_api_key, settings.anthropic_model, settings.llm_timeout_s, heuristic)
+    log.warning("No LLM API key configured: running in heuristic (offline) mode")
+    return heuristic

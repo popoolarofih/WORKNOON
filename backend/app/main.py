@@ -30,8 +30,12 @@ async def lifespan(app: FastAPI):
         n = seed(s, settings.seed_path)
         if n:
             log.info("Database seeded with %d customers", n)
-    app.state.ai = build_ai(settings.anthropic_api_key, settings.anthropic_model, settings.llm_timeout_s)
-    log.info("AI mode: %s", f"Claude ({settings.anthropic_model})" if settings.llm_enabled else "heuristic (no API key)")
+    if settings.requested_provider not in ("auto", "groq", "anthropic", "heuristic"):
+        log.warning("Unknown LLM_PROVIDER=%r; falling back to heuristic mode", settings.requested_provider)
+    elif settings.requested_provider in ("groq", "anthropic") and not settings.llm_enabled:
+        log.warning("LLM_PROVIDER=%s but its API key is not set; running in heuristic mode", settings.requested_provider)
+    app.state.ai = build_ai(settings)
+    log.info("AI mode: %s", f"{settings.llm_provider} ({settings.llm_model})" if settings.llm_enabled else "heuristic (no API key)")
     yield
 
 
@@ -82,7 +86,7 @@ class ReviewIn(BaseModel):
 def health(session: DB) -> dict[str, Any]:
     session.execute(select(1))
     return {"status": "ok", "ai_mode": "llm" if settings.llm_enabled else "heuristic",
-            "model": settings.anthropic_model if settings.llm_enabled else None}
+            "provider": settings.llm_provider, "model": settings.llm_model}
 
 
 @app.get("/api/policy")

@@ -61,7 +61,7 @@ async function request<T>(path: string, init: RequestInit = {}, adminToken?: str
 }
 
 export const api = {
-  health: () => request<{ status: string; ai_mode: string; model: string | null }>("/api/health"),
+  health: () => request<{ status: string; ai_mode: string; provider: string; model: string | null }>("/api/health"),
   policy: () => request<{ markdown: string }>("/api/policy"),
   customers: () => request<Customer[]>("/api/customers"),
   orders: (customerId: string) => request<Order[]>(`/api/customers/${encodeURIComponent(customerId)}/orders`),

@@ -11,6 +11,9 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 @dataclass(frozen=True)
 class Settings:
     database_url: str
+    requested_provider: str
+    groq_api_key: str | None
+    groq_model: str
     anthropic_api_key: str | None
     anthropic_model: str
     llm_timeout_s: float
@@ -21,13 +24,35 @@ class Settings:
     max_message_chars: int
 
     @property
+    def llm_provider(self) -> str:
+        """Effective provider: the requested one if its key is set; "auto" prefers Groq."""
+        p = self.requested_provider
+        if p == "groq" and self.groq_api_key:
+            return "groq"
+        if p == "anthropic" and self.anthropic_api_key:
+            return "anthropic"
+        if p == "auto":
+            if self.groq_api_key:
+                return "groq"
+            if self.anthropic_api_key:
+                return "anthropic"
+        return "heuristic"
+
+    @property
     def llm_enabled(self) -> bool:
-        return bool(self.anthropic_api_key)
+        return self.llm_provider != "heuristic"
+
+    @property
+    def llm_model(self) -> str | None:
+        return {"groq": self.groq_model, "anthropic": self.anthropic_model}.get(self.llm_provider)
 
 
 def load_settings() -> Settings:
     return Settings(
         database_url=os.getenv("DATABASE_URL", f"sqlite:///{BASE_DIR / 'refunds.db'}"),
+        requested_provider=os.getenv("LLM_PROVIDER", "auto").strip().lower(),
+        groq_api_key=os.getenv("GROQ_API_KEY") or None,
+        groq_model=os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
         anthropic_api_key=os.getenv("ANTHROPIC_API_KEY") or None,
         anthropic_model=os.getenv("ANTHROPIC_MODEL", "claude-opus-5-5"),
         llm_timeout_s=float(os.getenv("LLM_TIMEOUT_SECONDS", "45")),

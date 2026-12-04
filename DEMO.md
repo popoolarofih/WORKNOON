@@ -3,7 +3,7 @@
 Use this outline to record the submission video.
 
 **0. Intro (30s).** "This is an AI-assisted refund desk. Customers describe a problem in a chat;
-Claude extracts structured facts; a deterministic policy engine decides; Claude writes the reply.
+an LLM on Groq (gpt-oss-120b) extracts structured facts; a deterministic policy engine decides; the LLM writes the reply.
 Support agents review escalations in a dashboard."
 
 **1. Start it (30s).** Show `.env` (key redacted) and run `docker compose up --build`. Open
@@ -27,7 +27,7 @@ http://localhost:3000. Point at the header badge showing the active model.
   *human* and the audit log gains a `human_review` event.
 
 **4. Architecture & AI (1.5 min).** Show the README diagram, then briefly:
-- `llm.py`: schema-constrained structured output, with enums built from the customer's real
+- `llm.py`: Groq client (Claude optional) with schema-constrained structured output, with enums built from the customer's real
   orders; reply drafting; heuristic fallback.
 - `policy.py`: pure rule engine R1–R10; the model never decides.
 - `guards.py`: injection detection and the reply-contradiction guard.

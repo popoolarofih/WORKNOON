@@ -8,7 +8,7 @@ type Tab = "customer" | "admin" | "policy";
 
 export default function App() {
   const [tab, setTab] = useState<Tab>(() => (location.hash.slice(1) as Tab) || "customer");
-  const [health, setHealth] = useState<{ ai_mode: string; model: string | null } | null>(null);
+  const [health, setHealth] = useState<{ ai_mode: string; provider: string; model: string | null } | null>(null);
   const [healthError, setHealthError] = useState(false);
 
   useEffect(() => { location.hash = tab; }, [tab]);
@@ -30,8 +30,8 @@ export default function App() {
         <div className="mode">
           {healthError ? <span className="pill denied">API offline</span>
             : health && (health.ai_mode === "llm"
-              ? <span className="pill approved" title="Claude is used for intake analysis and replies">AI: {health.model}</span>
-              : <span className="pill escalated" title="No ANTHROPIC_API_KEY set; heuristic intake and template replies">AI: offline heuristics</span>)}
+              ? <span className="pill approved" title="LLM used for intake analysis and replies">AI: {health.provider === "groq" ? "Groq" : "Claude"} · {health.model}</span>
+              : <span className="pill escalated" title="No LLM API key set; heuristic intake and template replies">AI: offline heuristics</span>)}
         </div>
       </header>
       <main>

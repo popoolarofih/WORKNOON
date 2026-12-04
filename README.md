@@ -1,7 +1,7 @@
 # AI-Powered Refund Assistant
 
 A containerized full-stack app that processes e-commerce refund requests. A customer describes a
-problem in a chat. The system uses an LLM (Anthropic Claude) to work out *which order and items the
+problem in a chat. The system uses an LLM (**Groq** by default, running `openai/gpt-oss-120b`; Anthropic Claude is also supported) to work out *which order and items the
 customer means, why they want a refund, and whether the message is trying to game the system*.
 A deterministic policy engine then decides **Approved**, **Denied** or **Escalated**, and the LLM
 writes a reply that states that decision. Support agents see every request, the AI's analysis, a
@@ -24,7 +24,7 @@ git clone <this repo> && cd WORKNOON
 ```
 
 ```bash
-cp .env.example .env   # then add your ANTHROPIC_API_KEY (optional, see below)
+cp .env.example .env   # then add your GROQ_API_KEY (optional, see below)
 ```
 
 ```bash
@@ -47,8 +47,10 @@ Set them in `.env`. `docker compose` reads that file automatically.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | *(empty)* | Claude API key from https://console.anthropic.com. **Optional:** without a key the app runs in *offline heuristic mode* (keyword intake + template replies), so a reviewer can test every flow without a key. The header badge shows which mode is active. |
-| `ANTHROPIC_MODEL` | `claude-opus-5-5` | Model used for intake analysis and reply drafting. |
+| `GROQ_API_KEY` | *(empty)* | Groq API key from https://console.groq.com/keys. **Optional:** without any key the app runs in *offline heuristic mode* (keyword intake + template replies), so a reviewer can test every flow without a key. The header badge shows which provider/mode is active. |
+| `GROQ_MODEL` | `openai/gpt-oss-120b` | Groq model used for intake analysis and reply drafting. |
+| `LLM_PROVIDER` | `auto` | `auto` (Groq if its key is set, else Claude, else heuristics), `groq`, `anthropic` or `heuristic`. |
+| `ANTHROPIC_API_KEY` / `ANTHROPIC_MODEL` | *(empty)* / `claude-opus-5-5` | Optional alternative provider. |
 | `ADMIN_TOKEN` | `admin-demo-token` | Shared secret for the support dashboard (`X-Admin-Token` header). |
 
 ### Running without Docker (development)
@@ -66,7 +68,7 @@ cd frontend && npm install && npm run dev      # http://localhost:5173 (proxies 
 ```
 
 ```bash
-cd backend && python -m pytest -q              # 66 tests: policy rules, guards, API flows
+cd backend && python -m pytest -q              # 81 tests: policy rules, guards, API flows, Groq client
 ```
 
 ---
@@ -117,11 +119,11 @@ flowchart LR
     API[FastAPI routes<br/>validation · auth · rate limit]
     SVC[service.py<br/>orchestration]
     G[guards.py<br/>normalise · injection detector · reply checks]
-    AI[llm.py<br/>Claude client · heuristic fallback]
+    AI[llm.py<br/>Groq / Claude client · heuristic fallback]
     PE[policy.py<br/>deterministic rule engine]
     DB[(SQLite on volume<br/>customers · orders · items<br/>refund_requests · audit_events)]
   end
-  CL[Anthropic API]
+  CL[Groq API<br/>or Anthropic API]
 
   UI --> NGINX --> API --> SVC
   SVC --> G
@@ -136,17 +138,17 @@ flowchart LR
 | API | FastAPI + Pydantic | Input validation, admin auth (`X-Admin-Token`, constant-time compare), per-customer rate limit, error mapping. Customer endpoints never return internal reasoning. |
 | Orchestration | `service.py` | Guards → AI analysis → policy → AI reply → reply guard → persist + item locking + audit trail, in one DB transaction. |
 | Policy engine | `policy.py` (pure functions) | All business rules (R1–R10), per-item outcomes, precedence, escalation overlays, full trace. No I/O, so every rule is unit-tested. |
-| AI layer | `llm.py`, Anthropic Python SDK | Structured intake extraction and reply drafting, with a heuristic fallback behind the same interface. |
+| AI layer | `llm.py`, Groq Python SDK (Anthropic SDK optional) | Structured intake extraction and reply drafting, with a heuristic fallback behind the same interface. |
 | Data | SQLAlchemy 2 + SQLite | Mock CRM seeded from `data/seed.json`. Dates are stored relative to seed time so scenarios never go stale. |
 
 ### Request lifecycle (`POST /api/refund-requests`)
 
 1. **Validate & normalise:** Pydantic limits, Unicode NFKC, invisible/control characters stripped, length cap.
 2. **Injection heuristics:** a regex detector looks for override attempts, role reassignment, fake markup and fake policy text, authority claims, etc.
-3. **AI intake (Claude):** structured JSON output with order, items, reason category, item condition, claimed amount, `manipulation_detected`, `conflicting_claims`, confidence and summary.
+3. **AI intake (LLM):** structured JSON output with order, items, reason category, item condition, claimed amount, `manipulation_detected`, `conflicting_claims`, confidence and summary.
 4. **Resolve order:** an order explicitly selected in the UI, or one identified by the AI, must belong to the signed-in customer. If no order can be identified, the API returns `needs_info` with order choices instead of guessing.
 5. **Policy engine:** per-item evaluation, then escalation overlays (risk, manipulation, conflicts, low confidence), then the high-value check. Produces a decision, amount, rule IDs, risk flags and a step-by-step trace.
-6. **AI reply (Claude):** given *only* the decision facts, writes a short customer message.
+6. **AI reply (LLM):** given *only* the decision facts, writes a short customer message.
 7. **Reply guard:** if the reply contradicts the decision (e.g. says "approved" on a denial) or leaks internals, it is replaced with a safe template, and the replacement is logged.
 8. **Persist:** request row, items locked (`refunded` / `pending_review`, so duplicates are blocked), audit events (`request_received`, `injection_signals`, `analysis`, `decision`, …).
 
@@ -173,15 +175,16 @@ note is required, and the review is written to the audit log.
 
 ## How the AI integration works
 
-Claude is used for the two parts of the workflow that need language understanding, and is kept
+The LLM is used for the two parts of the workflow that need language understanding, and is kept
 out of the part that needs to be predictable.
 
-**1. Intake analysis (classification + extraction).** `ClaudeRefundAI.analyze` sends:
+**1. Intake analysis (classification + extraction).** `GroqRefundAI.analyze` (or `ClaudeRefundAI.analyze`) sends:
 - a system prompt that defines the reason taxonomy and the security rules,
 - the customer's orders as JSON inside `<customer_orders>`,
 - the customer's message inside `<customer_message>` (angle brackets escaped so it can't close the tag),
 
-and asks for **structured output** (`output_config.format` with a JSON schema). The schema is
+and asks for **structured output**: on Groq, `response_format={"type": "json_schema", ..., "strict": true}`
+(on Claude, `output_config.format`). The schema is
 generated per request: `order_id` is an `enum` of *this customer's* order IDs plus `"unknown"`, and
 `item_skus` is an `enum` of their SKUs. The model cannot reference an order or item that doesn't
 exist on the account. The values are validated again in code anyway. The model also reports
@@ -196,10 +199,19 @@ what an LLM does well and keyword rules do badly.
 reasons, and writes 2–4 sentences. It is instructed not to promise anything beyond the facts and
 not to mention internal rules. A code-level guard then checks the reply against the decision.
 
-**Model & request settings:** `claude-opus-5-5` by default (configurable), `effort: "low"`
-(these are short classification and writing tasks), SDK retries (2) and a timeout. Server-side
-refusal fallback (`fallbacks: "default"`) is enabled for models that support it. `refusal` and
-`max_tokens` stop reasons are handled explicitly.
+**Provider & request settings.** Both providers share the same prompts, schema and validation
+code (`_parse_analysis`), so switching provider changes nothing downstream.
+
+- **Groq (default):** `openai/gpt-oss-120b`, chosen for strict JSON-schema output and Groq's low
+  latency, which suits a chat UI. `temperature=0` for extraction, `reasoning_effort="low"` (short
+  classification task), SDK retries (2) and a timeout. If `GROQ_MODEL` is set to a model without
+  strict schema support, the client downgrades once to JSON-object mode with the schema in the
+  prompt. A `finish_reason` of `length` is treated as a failure.
+- **Claude (optional):** `claude-opus-5-5`, `effort: "low"`, server-side refusal fallback where
+  supported. `refusal` and `max_tokens` stop reasons are handled explicitly.
+
+Either way, every field is re-validated in code: unknown order IDs and SKUs are dropped, missing
+fields or wrong types trigger the fallback, and flags count only if they are real booleans.
 
 **Graceful degradation:** with no API key, or on any API error, timeout or refusal, the same
 interface is served by `HeuristicRefundAI` (regex intake + templates). The request is tagged
@@ -265,7 +277,7 @@ backend/
   app/main.py        FastAPI routes, auth, rate limit
   app/service.py     request orchestration, persistence, human review
   app/policy.py      deterministic rule engine (R1–R10)
-  app/llm.py         Claude integration + heuristic fallback
+  app/llm.py         Groq + Claude integration, heuristic fallback
   app/guards.py      input normalisation, injection detection, reply checks
   app/db.py, seed.py SQLAlchemy models, seeding
   data/seed.json     15 synthetic customers with order histories
